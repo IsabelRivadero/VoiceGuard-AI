@@ -299,7 +299,19 @@ async def generate_variations_endpoint(
 )
 async def get_variation_file(variation_id: str):
     """Sirve el archivo WAV de una variación generada (para reproductor de audio)."""
-    # Buscar el archivo en el directorio de variaciones
     for candidate in VARIATIONS_DIR.glob(f"{variation_id}.wav"):
         return FileResponse(str(candidate), media_type="audio/wav")
     raise HTTPException(status_code=404, detail="Variación no encontrada")
+
+
+@app.get(
+    "/v1/recordings/{filename}",
+    tags=["recordings"],
+    include_in_schema=False,
+)
+async def get_recording_file(filename: str):
+    """Sirve el archivo WAV de una grabación guardada (para reproductor/análisis)."""
+    file_path = RECORDINGS_DIR / filename
+    if file_path.exists():
+        return FileResponse(str(file_path), media_type="audio/wav")
+    raise HTTPException(status_code=404, detail="Grabación no encontrada")

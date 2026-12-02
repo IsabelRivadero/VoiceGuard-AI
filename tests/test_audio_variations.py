@@ -340,3 +340,296 @@ def test_save_recording_endpoint_webm_without_ffmpeg_returns_400(monkeypatch: py
     assert resp.status_code == 400, resp.text
     body = resp.json()
     assert "ffmpeg" in body["detail"].lower() or "decodificar" in body["detail"].lower()
+
+
+# -------------------- Guardado de .webm con ffmpeg mockeado --------------------
+
+
+def test_save_recording_webm_saved_as_wav(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Guardar un .webm con ffmpeg mockeado debe producir un archivo .wav (no .webm)."""
+    from voiceguard.audio import variations as variations_mod
+
+    # Crear un WAV válido que ffmpeg "producirá"
+    fake_wav_path = tmp_path / "fake_converted.wav"
+    _make_wav_file(fake_wav_path, duration_sec=0.5)
+
+    # Mockeamos _check_ffmpeg_available para devolver True
+    monkeypatch.setattr(variations_mod, "_check_ffmpeg_available", lambda: True)
+
+    # Mockeamos subprocess.run para simular que ffmpeg convirtió el archivo
+    fake_subprocess = MagicMock()
+    fake_subprocess.returncode = 0
+    fake_subprocess.stderr = b""
+    monkeypatch.setattr(variations_mod.subprocess, "run", lambda *a, **k: fake_subprocess)
+
+    # Mockeamos sf.read para devulario el WAV convertido
+    fake_sf_read = MagicMock(return_value=(np.zeros(8000, dtype=np.float32), 16000))
+    monkeypatch.setattr(variations_mod.sf, "read", fake_sf_read)
+
+    # Bytes falsos de webm
+    webm_bytes = b"\x1aE\xdf\xa3" + b"\x00" * 200
+
+    info = save_recording(
+        webm_bytes,
+        output_dir=tmp_path / "recordings",
+        filename="grabacion.webm",
+    )
+
+    # Verificar que el archivo guardado termina en .wav, no .webm
+    assert info["filename"].endswith(".wav"), f"filename debería terminar en .wav: {info['filename']}"
+    assert not info["filename"].endswith(".webm"), "filename no debería terminar en .webm"
+    assert info["sample_rate"] == 16000
+    assert Path(info["relative_path"]).exists()
+    assert Path(info["relative_path"]).suffix == ".wav"
+
+
+def test_save_recording_endpoint_webm_with_ffmpeg_mocked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """POST /v1/recordings/save con .webm y ffmpeg mockeado retorna 200 con .wav."""
+    from voiceguard.audio import variations as variations_mod
+    from voiceguard.api import main as main_mod
+
+    # Mockeamos _check_ffmpeg_available para devolver True
+    monkeypatch.setattr(variations_mod, "_check_ffmpeg_available", lambda: True)
+
+    # Mockeamos subprocess.run para simular conversión ffmpeg
+    fake_subprocess = MagicMock()
+    fake_subprocess.returncode = 0
+    fake_subprocess.stderr = b""
+    monkeypatch.setattr(variations_mod.subprocess, "run", lambda *a, **k: fake_subprocess)
+
+    # Mockeamos sf.read para devolver WAV convertido
+    fake_sf_read = MagicMock(return_value=(np.zeros(8000, dtype=np.float32), 16000))
+    monkeypatch.setattr(variations_mod.sf, "read", fake_sf_read)
+
+    # Mockeamos save_recording para usar el directorio tmp_path
+    def fake_save_recording(audio_bytes, output_dir=None, filename=None):
+        from voiceguard.audio.variations import save_recording as real_save
+        return real_save(audio_bytes, output_dir=tmp_path / "recordings", filename=filename)
+
+    monkeypatch.setattr(main_mod, "save_recording", fake_save_recording)
+
+    webm_bytes = b"\x1aE\xdf\xa3" + b"\x00" * 200
+
+    resp = client.post(
+        "/v1/recordings/save",
+        files={"file": ("grabacion.webm", webm_bytes, "audio/webm")},
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["filename"].endswith(".wav")
+    assert body["sample_rate"] == 16000
+
+
+# -------------------- Flujo completo: grabar .webm -> guardar -> analizar --------------------
+
+
+def test_webm_recording_can_be_analyzed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Un archivo .webm guardado puede ser analizado por /v1/forensics/analyze."""
+    from voiceguard.audio import variations as variations_mod
+    from voiceguard.api import main as main_mod
+    from voiceguard.api.schemas import (
+        AcousticMetrics,
+        ForensicVerdict,
+        Transcription,
+    )
+    from voiceguard.audio.preprocessing import NormalizedAudio
+
+    # Mockeamos ffmpeg disponible
+    monkeypatch.setattr(variations_mod, "_check_ffmpeg_available", lambda: True)
+
+    # Mockeamos subprocess.run para simular ffmpeg
+    fake_subprocess = MagicMock()
+    fake_subprocess.returncode = 0
+    fake_subprocess.stderr = b""
+    monkeypatch.setattr(variations_mod.subprocess, "run", lambda *a, **k: fake_subprocess)
+
+    # Mockeamos sf.read para devolver WAV convertido
+    fake_sf_read = MagicMock(return_value=(np.zeros(8000, dtype=np.float32), 16000))
+    monkeypatch.setattr(variations_mod.sf, "read", fake_sf_read)
+
+    # Mockeamos WhisperTranscriber y ForensicWorkflow para el análisis
+    fake_transcription = Transcription(
+        text="Hola mundo", language="es", duration_seconds=0.5, model_size="base"
+    )
+    mock_transcriber = MagicMock()
+    mock_transcriber.transcribe.return_value = fake_transcription
+    monkeypatch.setattr(
+        main_mod, "WhisperTranscriber", lambda *a, **k: mock_transcriber
+    )
+
+    expected_verdict = ForensicVerdict(
+        audio_id="grabacion.wav",
+        risk_level="bajo",
+        is_vishing=False,
+        confidence_score=0.8,
+        acoustic_metrics=AcousticMetrics(
+            spoof_probability=0.1,
+            is_spoofed=False,
+            speaker_similarity=0.9,
+            acoustic_model_used="mock",
+        ),
+        transcription=fake_transcription,
+        openrouter_model="mock",
+    )
+    mock_workflow_instance = MagicMock()
+    mock_workflow_instance.run.return_value = expected_verdict
+    monkeypatch.setattr(
+        main_mod, "ForensicWorkflow", lambda *a, **k: mock_workflow_instance
+    )
+    monkeypatch.setattr(
+        main_mod, "OpenRouterVishingClient", lambda *a, **k: MagicMock()
+    )
+
+    # 1. Guardar el .webm
+    webm_bytes = b"\x1aE\xdf\xa3" + b"\x00" * 200
+    resp_save = client.post(
+        "/v1/recordings/save",
+        files={"file": ("grabacion.webm", webm_bytes, "audio/webm")},
+    )
+    assert resp_save.status_code == 200, resp_save.text
+    save_info = resp_save.json()
+    assert save_info["filename"].endswith(".wav")
+
+    # 2. Analizar el archivo guardado (leer el .wav guardado y enviarlo a analyze)
+    saved_path = Path(save_info["relative_path"])
+    assert saved_path.exists()
+    assert saved_path.suffix == ".wav"
+
+    wav_bytes = saved_path.read_bytes()
+    resp_analyze = client.post(
+        "/v1/forensics/analyze",
+        files={"file": ("grabacion.wav", wav_bytes, "audio/wav")},
+    )
+    assert resp_analyze.status_code == 200, resp_analyze.text
+    verdict = resp_analyze.json()
+    assert verdict["audio_id"] == "grabacion.wav"
+    assert verdict["risk_level"] == "bajo"
+    assert verdict["is_vishing"] is False
+
+
+# -------------------- Flujo completo: guardar -> analizar -> variaciones --------------------
+
+
+def test_full_flow_record_then_analyze_then_variations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Flujo completo: guardar .webm -> analizar -> generar variaciones."""
+    from voiceguard.audio import variations as variations_mod
+    from voiceguard.api import main as main_mod
+    from voiceguard.api.schemas import (
+        AcousticMetrics,
+        ForensicVerdict,
+        Transcription,
+    )
+
+    # Mockeamos ffmpeg disponible
+    monkeypatch.setattr(variations_mod, "_check_ffmpeg_available", lambda: True)
+
+    # Mockeamos subprocess.run para simular ffmpeg
+    fake_subprocess = MagicMock()
+    fake_subprocess.returncode = 0
+    fake_subprocess.stderr = b""
+    monkeypatch.setattr(variations_mod.subprocess, "run", lambda *a, **k: fake_subprocess)
+
+    # Mockeamos sf.read para devolver WAV convertido
+    fake_sf_read = MagicMock(return_value=(np.zeros(8000, dtype=np.float32), 16000))
+    monkeypatch.setattr(variations_mod.sf, "read", fake_sf_read)
+
+    # Mockeamos WhisperTranscriber y ForensicWorkflow para el análisis
+    fake_transcription = Transcription(
+        text="Hola mundo", language="es", duration_seconds=0.5, model_size="base"
+    )
+    mock_transcriber = MagicMock()
+    mock_transcriber.transcribe.return_value = fake_transcription
+    monkeypatch.setattr(
+        main_mod, "WhisperTranscriber", lambda *a, **k: mock_transcriber
+    )
+
+    expected_verdict = ForensicVerdict(
+        audio_id="grabacion.wav",
+        risk_level="bajo",
+        is_vishing=False,
+        confidence_score=0.8,
+        acoustic_metrics=AcousticMetrics(
+            spoof_probability=0.1,
+            is_spoofed=False,
+            speaker_similarity=0.9,
+            acoustic_model_used="mock",
+        ),
+        transcription=fake_transcription,
+        openrouter_model="mock",
+    )
+    mock_workflow_instance = MagicMock()
+    mock_workflow_instance.run.return_value = expected_verdict
+    monkeypatch.setattr(
+        main_mod, "ForensicWorkflow", lambda *a, **k: mock_workflow_instance
+    )
+    monkeypatch.setattr(
+        main_mod, "OpenRouterVishingClient", lambda *a, **k: MagicMock()
+    )
+
+    # Mockeamos generate_variations para no depender de ffmpeg real
+    from voiceguard.audio.variations import VariationResult
+
+    fake_variations = [
+        VariationResult(
+            variation_id="speed_abc123",
+            kind="speed",
+            file_path="data/voice_experiments/variations/speed_abc123.wav",
+            description="Velocidad 1.10x",
+            sample_rate=16000,
+            duration_sec=0.9,
+        ),
+        VariationResult(
+            variation_id="noise_def456",
+            kind="noise",
+            file_path="data/voice_experiments/variations/noise_def456.wav",
+            description="Ruido gaussiano suave (SNR 25 dB)",
+            sample_rate=16000,
+            duration_sec=1.0,
+        ),
+    ]
+    monkeypatch.setattr(
+        main_mod, "generate_variations", lambda *a, **k: fake_variations
+    )
+
+    # 1. Guardar el .webm
+    webm_bytes = b"\x1aE\xdf\xa3" + b"\x00" * 200
+    resp_save = client.post(
+        "/v1/recordings/save",
+        files={"file": ("grabacion.webm", webm_bytes, "audio/webm")},
+    )
+    assert resp_save.status_code == 200, resp_save.text
+    save_info = resp_save.json()
+    assert save_info["filename"].endswith(".wav")
+
+    # 2. Analizar el archivo guardado
+    saved_path = Path(save_info["relative_path"])
+    assert saved_path.exists()
+    assert saved_path.suffix == ".wav"
+
+    wav_bytes = saved_path.read_bytes()
+    resp_analyze = client.post(
+        "/v1/forensics/analyze",
+        files={"file": ("grabacion.wav", wav_bytes, "audio/wav")},
+    )
+    assert resp_analyze.status_code == 200, resp_analyze.text
+    verdict = resp_analyze.json()
+    assert verdict["audio_id"] == "grabacion.wav"
+    assert verdict["risk_level"] == "bajo"
+    assert verdict["is_vishing"] is False
+
+    # 3. Generar variaciones del mismo audio WAV
+    resp_var = client.post(
+        "/v1/variations/generate",
+        files={"file": ("grabacion.wav", wav_bytes, "audio/wav")},
+        data={"kinds": "speed,noise"},
+    )
+    assert resp_var.status_code == 200, resp_var.text
+    var_body = resp_var.json()
+    assert var_body["count"] == 2
+    assert len(var_body["variations"]) == 2
+    kinds = {v["kind"] for v in var_body["variations"]}
+    assert kinds == {"speed", "noise"}

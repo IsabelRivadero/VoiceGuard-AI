@@ -315,7 +315,8 @@
       log("Grabaci\u00f3n guardada:", info);
 
       // Crear un File sintético desde el WAV guardado para análisis
-      const wavResp = await fetch(info.relative_path);
+      const wavUrl = "/v1/recordings/" + encodeURIComponent(info.filename);
+      const wavResp = await fetch(wavUrl);
       const wavBlob = await wavResp.blob();
       selectedFile = new File([wavBlob], info.filename, { type: "audio/wav" });
 
