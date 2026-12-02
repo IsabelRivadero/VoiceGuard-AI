@@ -15,7 +15,9 @@ from typing import Optional
 import numpy as np
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pathlib import Path
 
 from voiceguard.api.schemas import ForensicVerdict
 from voiceguard.audio.preprocessing import AudioError, NormalizedAudio, normalize_audio
@@ -31,6 +33,22 @@ app = FastAPI(
     description="Sistema forense de audio para detección de vishing y anti-spoofing",
     version="0.1.0",
 )
+
+# Archivos estáticos de la interfaz web (HTML/CSS/JS)
+_static_dir = Path(__file__).resolve().parent / "static"
+app.mount("/static", StaticFiles(directory=str(_static_dir)), name="static")
+
+
+@app.get("/ui", tags=["ui"], include_in_schema=False)
+async def ui() -> FileResponse:
+    """Sirve la interfaz web de VoiceGuard-AI."""
+    return FileResponse(str(_static_dir / "index.html"))
+
+
+@app.get("/", tags=["ui"], include_in_schema=False)
+async def root() -> FileResponse:
+    """Redirige la raíz a la interfaz web."""
+    return FileResponse(str(_static_dir / "index.html"))
 
 
 # --------------------------------------------------------------------------- #

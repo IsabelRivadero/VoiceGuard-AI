@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VoiceGuard-AI - Análisis Forense de Audio</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+<header class="app-header">
+  <div class="container">
+    <h1>🎙️ VoiceGuard-AI</h1>
+    <p class="subtitle">Detección de vishing y anti-spoofing en audio</p>
+  </div>
+</header>
+
+<main class="container">
+
+  <!-- Zona de carga de audio -->
+  <section class="card upload-card">
+    <h2>1. Cargar audio</h2>
+    <p class="hint">Arrastra un archivo o haz clic para seleccionar. Formatos: .wav, .mp3, .ogg, .m4a</p>
+
+    <div class="dropzone" id="dropzone">
+      <input type="file" id="fileInput" accept="audio/wav,audio/mpeg,audio/ogg,audio/mp4,video/mp4" hidden>
+      <div id="dropzoneContent">
+        <svg class="drop-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M9 16h6v-6h4l-7-7-7 7h4zm-4 2h14v2H5z"/>
+        </svg>
+        <p id="dropzoneText">Seleccionar archivo de audio</p>
+        <p class="file-name" id="fileName">Ningún archivo seleccionado</p>
+      </div>
+    </div>
+
+    <!-- Previsualización de audio (oculta hasta que haya archivo) -->
+    <div id="previewContainer" class="hidden" style="margin-top: 1rem;">
+      <audio id="audioPreview" controls style="width: 100%;"></audio>
+    </div>
+  </section>
+
+  <!-- Opciones opcionales -->
+  <section class="card options-card">
+    <h2>2. Opciones (opcional)</h2>
+    <div class="form-grid">
+      <div class="form-group">
+        <label for="speakerId">speaker_id (metadatos de locutor autorizado)</label>
+        <input type="text" id="speakerId" placeholder="Ej: spk_001">
+      </div>
+      <div class="form-group">
+        <label for="referenceEmbedding">reference_embedding (JSON lista de floats)</label>
+        <textarea id="referenceEmbedding" rows="3" placeholder="[0.12, -0.05, 0.87, ...]"></textarea>
+        <p class="hint">Solo si deseas comparar contra un embedding de referencia.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Botón de análisis -->
+  <section class="card action-card">
+    <button type="button" id="analyzeBtn" class="btn btn-primary" disabled>
+      Analizar audio
+    </button>
+    <p class="hint" id="statusText" style="margin-top: 0.5rem; color: #666;"></p>
+  </section>
+
+  <!-- Resultados -->
+  <section class="card results-card hidden" id="resultsCard">
+    <h2>3. Veredicto forense</h2>
+
+    <div class="result-grid">
+      <div class="result-item">
+        <div class="result-label">Nivel de riesgo</div>
+        <div class="result-value risk-badge" id="riskValue">—</div>
+      </div>
+      <div class="result-item">
+        <div class="result-label">¿Vishing / generado?</div>
+        <div class="result-value bool-badge" id="isVishingValue">—</div>
+      </div>
+      <div class="result-item">
+        <div class="result-label">Confianza</div>
+        <div class="result-value" id="confidenceValue">—</div>
+      </div>
+      <div class="result-item">
+        <div class="result-label">Audio ID</div>
+        <div class="result-value" id="audioIdValue">—</div>
+      </div>
+    </div>
+
+    <!-- Métricas acústicas -->
+    <div class="metrics-section">
+      <h3>Métricas acústicas</h3>
+      <div class="result-grid">
+        <div class="result-item">
+          <div class="result-label">Probabilidad de spoof</div>
+          <div class="result-value" id="spoofValue">—</div>
+        </div>
+        <div class="result-item">
+          <div class="result-label">¿Es spoof?</div>
+          <div class="result-value bool-badge" id="isSpoofValue">—</div>
+        </div>
+        <div class="result-item">
+          <div class="result-label">Similitud de locutor</div>
+          <div class="result-value" id="speakerSimValue">—</div>
+        </div>
+        <div class="result-item">
+          <div class="result-label">Modelo acústico</div>
+          <div class="result-value" id="acousticModelValue">—</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Transcripción -->
+    <div class="transcription-section">
+      <h3>Transcripción</h3>
+      <div class="transcription-box" id="transcriptionBox">—</div>
+      <div class="transcription-meta" id="transcriptionMeta"></div>
+    </div>
+
+    <!-- Modelo OpenRouter -->
+    <div class="model-section" id="modelSection" style="margin-top: 1rem; font-size: 0.9rem; color: #666;">
+      <strong>Modelo OpenRouter:</strong> <span id="openrouterModelValue">—</span>
+    </div>
+
+    <div id="errorMessage" class="error-message hidden"></div>
+  </section>
+
+</main>
+
+<footer class="app-footer">
+  <div class="container">
+    VoiceGuard-AI &middot; <a href="/docs" target="_blank">API Docs</a> &middot; <a href="/health" target="_blank">Health</a>
+  </div>
+</footer>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
