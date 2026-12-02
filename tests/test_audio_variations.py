@@ -18,6 +18,7 @@ from voiceguard.audio.variations import (
     VARIATIONS_DIR,
     generate_variations,
     save_recording,
+    _decode_audio_bytes,
 )
 
 client = TestClient(app)
@@ -180,12 +181,11 @@ def test_save_recording_endpoint_empty_file_returns_400():
 
 def test_generate_variations_endpoint_success(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """POST /v1/variations/generate con WAV válido retorna lista de variaciones."""
-    # Mockeamos normalize_audio y generate_variations
-    fake_normalized = MagicMock()
-    fake_normalized.waveform = np.zeros(16000, dtype=np.float32)
-    fake_normalized.sample_rate = 16000
-    fake_normalized.duration_sec = 1.0
-    monkeypatch.setattr("voiceguard.api.main.normalize_audio", lambda *a, **k: fake_normalized)
+    # Mockeamos _decode_audio_bytes y generate_variations
+    monkeypatch.setattr(
+        "voiceguard.api.main._decode_audio_bytes",
+        lambda *a, **k: (np.zeros(16000, dtype=np.float32), 16000),
+    )
 
     fake_results = [
         MagicMock(
@@ -239,3 +239,104 @@ def test_generate_variations_endpoint_empty_file_returns_400():
         files={"file": ("empty.wav", b"", "audio/wav")},
     )
     assert resp.status_code == 400
+
+
+# -------------------- _decode_audio_bytes (soporte formatos de navegador) --------------------
+
+
+def test_decode_audio_bytes_wav_valid():
+    """_decode_audio_bytes con WAV válido devuelve waveform y sample_rate sin ffmpeg."""
+    wav_path = Path("/tmp/vg_decode_test.wav")
+    _make_wav_file(wav_path)
+    wav_bytes = wav_path.read_bytes()
+
+    waveform, sample_rate = _decode_audio_bytes(wav_bytes, "test.wav")
+
+    assert isinstance(waveform, np.ndarray)
+    assert waveform.dtype == np.float32
+    assert waveform.ndim == 1
+    assert sample_rate == 16000
+    assert len(waveform) > 0
+
+    wav_path.unlink(missing_ok=True)
+
+
+def test_decode_audio_bytes_invalid_without_ffmpeg_raises_clear_error():
+    """_decode_audio_bytes con bytes inválidos y sin ffmpeg lanza AudioError con mensaje claro."""
+    from voiceguard.audio.variations import _check_ffmpeg_available
+
+    # Simular bytes que no son audio válido
+    invalid_bytes = b"esto no es audio en absoluto"
+
+    if _check_ffmpeg_available():
+        # Si ffmpeg está disponible, el error puede ser diferente
+        with pytest.raises(AudioError):
+            _decode_audio_bytes(invalid_bytes, "test.webm")
+    else:
+        # Sin ffmpeg, debe lanzar AudioError con mensaje informativo
+        with pytest.raises(AudioError) as exc_info:
+            _decode_audio_bytes(invalid_bytes, "test.webm")
+        error_msg = str(exc_info.value)
+        assert "ffmpeg" in error_msg.lower() or "Format not recognised" in error_msg
+
+
+def test_decode_audio_bytes_webm_with_ffmpeg_mocked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """_decode_audio_bytes con extensión .webm y ffmpeg mockeado funciona."""
+    from voiceguard.audio import variations as variations_mod
+
+    # Crear un WAV válido que ffmpeg "producirá"
+    fake_wav_path = tmp_path / "fake_converted.wav"
+    _make_wav_file(fake_wav_path)
+
+    # Mockeamos _check_ffmpeg_available para devolver True
+    monkeypatch.setattr(variations_mod, "_check_ffmpeg_available", lambda: True)
+
+    # Mockeamos subprocess.run para que no haga nada real (ffmpeg no se ejecuta)
+    fake_subprocess = MagicMock()
+    fake_subprocess.returncode = 0
+    fake_subprocess.stderr = b""
+    monkeypatch.setattr(variations_mod.subprocess, "run", lambda *a, **k: fake_subprocess)
+
+    # Mockeamos sf.read para devolver el WAV falso
+    import soundfile as sf
+
+    fake_sf_read = MagicMock(return_value=(np.zeros(1600, dtype=np.float32), 16000))
+    monkeypatch.setattr(variations_mod.sf, "read", fake_sf_read)
+
+    # Bytes falsos de webm
+    webm_bytes = b"fake webm bytes"
+
+    waveform, sample_rate = _decode_audio_bytes(webm_bytes, "test.webm")
+
+    assert isinstance(waveform, np.ndarray)
+    assert sample_rate == 16000
+
+
+def test_check_ffmpeg_available_returns_bool():
+    """_check_ffmpeg_available devuelve un booleano."""
+    from voiceguard.audio.variations import _check_ffmpeg_available
+
+    result = _check_ffmpeg_available()
+    assert isinstance(result, bool)
+
+
+# -------------------- Endpoints con decode real --------------------
+
+
+def test_save_recording_endpoint_webm_without_ffmpeg_returns_400(monkeypatch: pytest.MonkeyPatch):
+    """POST /v1/recordings/save con .webm y sin ffmpeg retorna 400 con mensaje claro."""
+    from voiceguard.audio import variations as variations_mod
+
+    # Asegurar que ffmpeg no esté disponible para este test
+    monkeypatch.setattr(variations_mod, "_check_ffmpeg_available", lambda: False)
+
+    # Bytes de webm falsos que soundfile no puede decodificar
+    webm_bytes = b"\x1aE\xdf\xa3" + b"\x00" * 100  # cabecera EBML/webm simplificada
+
+    resp = client.post(
+        "/v1/recordings/save",
+        files={"file": ("grabacion.webm", webm_bytes, "audio/webm")},
+    )
+    assert resp.status_code == 400, resp.text
+    body = resp.json()
+    assert "ffmpeg" in body["detail"].lower() or "decodificar" in body["detail"].lower()

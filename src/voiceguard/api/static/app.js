@@ -232,15 +232,15 @@
         saveRecordBtn.disabled = false;
         recordStatus.textContent = "Grabaci\u00f3n lista. Puedes reproducirla o guardarla.";
         log("Grabaci\u00f3n detenida, tama\u00f1o: " + blob.size + " bytes");
-        // Liberar pistas del micr\u00fono
+        // Liberar pistas del micr\u00f3fono
         stream.getTracks().forEach((track) => track.stop());
       };
 
       recordBtn.disabled = false;
-      recordStatus.textContent = "Micr\u00fono listo. Haz clic en Iniciar grabaci\u00f3n.";
+      recordStatus.textContent = "Micr\u00f3fono listo. Haz clic en Iniciar grabaci\u00f3n.";
       log("MediaRecorder inicializado correctamente");
     } catch (err) {
-      showRecordError("No se pudo acceder al micr\u00fono: " + err.message);
+      showRecordError("No se pudo acceder al micr\u00f3fono: " + err.message);
       log("Error iniciando grabaci\u00f3n: " + err.message);
       recordBtn.disabled = true;
     }
@@ -340,7 +340,7 @@
     }
   });
 
-  // Inicializar grabaci\u00f3n al cargar la p\u00gina
+  // Inicializar grabaci\u00f3n al cargar la p\u00e1gina
   initRecording();
 
   // ------------------------------------------------------------------ #

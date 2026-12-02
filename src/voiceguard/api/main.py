@@ -28,6 +28,7 @@ from voiceguard.audio.variations import (
     VARIATIONS_DIR,
     save_recording,
     generate_variations,
+    _decode_audio_bytes,
 )
 from voiceguard.config import settings
 from voiceguard.graph.workflow import ForensicWorkflow
@@ -238,17 +239,16 @@ async def generate_variations_endpoint(
     if not raw:
         raise HTTPException(status_code=400, detail="El archivo de audio está vacío")
 
-    # Guardar temporalmente el audio base para procesarlo
-    tmp_path = Path(f"/tmp/voiceguard_variation_base_{uuid.uuid4().hex}.wav")
+    # Decodificar audio (soporta WAV directo y formatos de navegador vía ffmpeg)
     try:
-        tmp_path.write_bytes(raw)
-        base_audio = normalize_audio(str(tmp_path))
+        waveform, sample_rate = _decode_audio_bytes(raw, file.filename)
     except AudioError as exc:
         logger.warning("Audio inválido para variaciones: %s", exc)
         raise HTTPException(status_code=400, detail=str(exc))
-    finally:
-        if tmp_path.exists():
-            tmp_path.unlink()
+
+    base_audio = NormalizedAudio(
+        waveform=waveform, sample_rate=sample_rate, duration_sec=0.0
+    )
 
     kind_list = None
     if kinds:
