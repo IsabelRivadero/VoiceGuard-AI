@@ -229,3 +229,4 @@ VoiceGuard-AI/
 - Las API keys nunca se hardcodean: se leen mediante `pydantic-settings` desde `.env` / entorno.
 - Los modelos `.onnx` no se versionan en el repositorio (ignorados por `.gitignore`).
 - El modo `ALLOW_MOCK_ACOUSTIC=true` permite desarrollo y pruebas locales sin depender de archivos de modelo reales.
+# VoiceGuard-AI
