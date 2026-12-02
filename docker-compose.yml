@@ -1,0 +1,17 @@
+# VoiceGuard-AI - Docker Compose
+services:
+  voiceguard-ai:
+    build: .
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    volumes:
+      - voiceguard_chroma:/app/.chroma
+    environment:
+      - CHROMA_PERSIST_DIR=/app/.chroma
+      - PYTHONUNBUFFERED=1
+    restart: unless-stopped
+
+volumes:
+  voiceguard_chroma:
