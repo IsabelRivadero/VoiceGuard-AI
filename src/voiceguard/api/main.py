@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+import uuid
 from typing import Optional
 
 import numpy as np
@@ -22,6 +23,12 @@ from pathlib import Path
 from voiceguard.api.schemas import ForensicVerdict
 from voiceguard.audio.preprocessing import AudioError, NormalizedAudio, normalize_audio
 from voiceguard.audio.transcriber import WhisperTranscriber
+from voiceguard.audio.variations import (
+    RECORDINGS_DIR,
+    VARIATIONS_DIR,
+    save_recording,
+    generate_variations,
+)
 from voiceguard.config import settings
 from voiceguard.graph.workflow import ForensicWorkflow
 from voiceguard.llm.openrouter_client import OpenRouterVishingClient
@@ -163,3 +170,136 @@ async def analyze_audio(
         )
 
     return JSONResponse(content=verdict.model_dump(mode="json"))
+
+
+# --------------------------------------------------------------------------- #
+# Endpoints de grabaciones y variaciones (VoiceGuard-Lab)
+# --------------------------------------------------------------------------- #
+
+@app.post(
+    "/v1/recordings/save",
+    tags=["recordings"],
+)
+async def save_recording_endpoint(
+    file: UploadFile = File(..., description="Archivo de audio grabado (WAV, etc.)"),
+) -> JSONResponse:
+    """Guarda un audio grabado/subido en data/voice_experiments/recordings/.
+
+    Devuelve la ruta relativa y metadatos del archivo guardado. El audio se
+    normaliza a 16 kHz mono para consistencia con el resto del pipeline.
+    """
+    try:
+        raw = await file.read()
+    except Exception as exc:
+        logger.error("No se pudo leer el archivo subido: %s", exc)
+        raise HTTPException(status_code=400, detail="No se pudo leer el archivo de audio")
+
+    if not raw:
+        raise HTTPException(status_code=400, detail="El archivo de audio está vacío")
+
+    try:
+        info = save_recording(raw, output_dir=RECORDINGS_DIR, filename=file.filename)
+    except AudioError as exc:
+        logger.warning("Audio inválido para grabación: %s", exc)
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        logger.exception("Error guardando grabación: %s", exc)
+        raise HTTPException(
+            status_code=422, detail=f"Error guardando grabación: {exc}"
+        )
+
+    return JSONResponse(content=info)
+
+
+@app.post(
+    "/v1/variations/generate",
+    tags=["variations"],
+)
+async def generate_variations_endpoint(
+    file: UploadFile = File(..., description="Archivo de audio base (WAV, etc.)"),
+    kinds: Optional[str] = Form(
+        default=None,
+        description="Tipos de variación separados por coma (speed,pitch,telephone,noise). Default: todas",
+    ),
+) -> JSONResponse:
+    """Genera variaciones controladas de un audio y las guarda en disco.
+
+    Las variaciones se escriben en data/voice_experiments/variations/ y se
+    devuelve la lista de metadatos (variation_id, kind, file_path, description,
+    sample_rate, duration_sec). Cada variación puede analizarse posteriormente
+    con POST /v1/forensics/analyze.
+    """
+    try:
+        raw = await file.read()
+    except Exception as exc:
+        logger.error("No se pudo leer el archivo subido: %s", exc)
+        raise HTTPException(status_code=400, detail="No se pudo leer el archivo de audio")
+
+    if not raw:
+        raise HTTPException(status_code=400, detail="El archivo de audio está vacío")
+
+    # Guardar temporalmente el audio base para procesarlo
+    tmp_path = Path(f"/tmp/voiceguard_variation_base_{uuid.uuid4().hex}.wav")
+    try:
+        tmp_path.write_bytes(raw)
+        base_audio = normalize_audio(str(tmp_path))
+    except AudioError as exc:
+        logger.warning("Audio inválido para variaciones: %s", exc)
+        raise HTTPException(status_code=400, detail=str(exc))
+    finally:
+        if tmp_path.exists():
+            tmp_path.unlink()
+
+    kind_list = None
+    if kinds:
+        kind_list = [k.strip() for k in kinds.split(",") if k.strip()]
+        valid_kinds = {"speed", "pitch", "telephone", "noise"}
+        invalid = [k for k in kind_list if k not in valid_kinds]
+        if invalid:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Tipos de variación inválidos: {invalid}. Válidos: {sorted(valid_kinds)}",
+            )
+
+    try:
+        results = generate_variations(
+            audio_input=base_audio,
+            output_dir=VARIATIONS_DIR,
+            kinds=kind_list,
+        )
+    except Exception as exc:
+        logger.exception("Error generando variaciones: %s", exc)
+        raise HTTPException(
+            status_code=422, detail=f"Error generando variaciones: {exc}"
+        )
+
+    return JSONResponse(
+        content={
+            "base_audio_id": file.filename or "audio_upload",
+            "variations": [
+                {
+                    "variation_id": r.variation_id,
+                    "kind": r.kind,
+                    "file_path": r.file_path,
+                    "description": r.description,
+                    "sample_rate": r.sample_rate,
+                    "duration_sec": r.duration_sec,
+                }
+                for r in results
+            ],
+            "count": len(results),
+        }
+    )
+
+
+@app.get(
+    "/v1/variations/{variation_id}/file",
+    tags=["variations"],
+    include_in_schema=False,
+)
+async def get_variation_file(variation_id: str):
+    """Sirve el archivo WAV de una variación generada (para reproductor de audio)."""
+    # Buscar el archivo en el directorio de variaciones
+    for candidate in VARIATIONS_DIR.glob(f"{variation_id}.wav"):
+        return FileResponse(str(candidate), media_type="audio/wav")
+    raise HTTPException(status_code=404, detail="Variación no encontrada")

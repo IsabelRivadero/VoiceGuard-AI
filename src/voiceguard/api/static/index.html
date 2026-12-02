@@ -57,12 +57,53 @@
     </div>
   </section>
 
+  <!-- Grabación de voz con micrófono -->
+  <section class="card record-card">
+    <h2>2. Grabar con micrófono</h2>
+    <div class="record-controls">
+      <button type="button" id="recordBtn" class="btn btn-record" disabled>
+        ⏺ Iniciar grabación
+      </button>
+      <button type="button" id="stopRecordBtn" class="btn btn-record btn-stop" disabled>
+        ⏹ Detener
+      </button>
+      <button type="button" id="saveRecordBtn" class="btn btn-secondary" disabled>
+        💾 Guardar y analizar
+      </button>
+    </div>
+    <p class="hint" id="recordStatus">Permite el acceso al micrófono para grabar.</p>
+    <div id="recordPreviewContainer" class="hidden" style="margin-top: 0.75rem;">
+      <audio id="recordPreview" controls style="width: 100%;"></audio>
+    </div>
+    <div id="recordError" class="error-message hidden" style="margin-top: 0.75rem;"></div>
+  </section>
+
   <!-- Botón de análisis -->
   <section class="card action-card">
     <button type="button" id="analyzeBtn" class="btn btn-primary" disabled>
       Analizar audio
     </button>
     <p class="hint" id="statusText" style="margin-top: 0.5rem; color: #666;"></p>
+  </section>
+
+  <!-- Generación de variaciones -->
+  <section class="card variations-card hidden" id="variationsCard">
+    <h2>4. Generar variaciones del audio</h2>
+    <div class="variations-controls">
+      <label for="variationKinds">Tipos de variación:</label>
+      <select id="variationKinds" multiple size="4">
+        <option value="speed">Velocidad (ritmo)</option>
+        <option value="pitch">Tono (pitch)</option>
+        <option value="telephone">Canal telefónico</option>
+        <option value="noise">Ruido suave</option>
+      </select>
+      <button type="button" id="generateVariationsBtn" class="btn btn-primary" disabled>
+        🔄 Generar variaciones
+      </button>
+    </div>
+    <p class="hint" id="variationStatus"></p>
+    <div id="variationsList" class="variations-list"></div>
+    <div id="variationError" class="error-message hidden" style="margin-top: 0.75rem;"></div>
   </section>
 
   <!-- Resultados -->
