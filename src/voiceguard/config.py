@@ -27,8 +27,12 @@ class Settings(BaseSettings):
         description="Tamaño del modelo Whisper (tiny/base/small/medium/large-v3)",
     )
     whisper_device: str = Field(
-        default="auto",
-        description="Dispositivo para Whisper: auto | cpu | cuda",
+        default="cpu",
+        description="Dispositivo para Whisper: auto | cpu | cuda (default cpu para entornos sin CUDA)",
+    )
+    whisper_compute_type: str = Field(
+        default="int8",
+        description="Tipo de cómputo para Whisper: int8 | float16 | float32 (default int8 para CPU)",
     )
 
     # --- ChromaDB (memoria vectorial de forensia) ---

@@ -22,8 +22,8 @@
     <h2>1. Cargar audio</h2>
     <p class="hint">Arrastra un archivo o haz clic para seleccionar. Formatos: .wav, .mp3, .ogg, .m4a</p>
 
-    <div class="dropzone" id="dropzone">
-      <input type="file" id="fileInput" accept="audio/wav,audio/mpeg,audio/ogg,audio/mp4,video/mp4" hidden>
+    <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Seleccionar archivo de audio">
+      <input type="file" id="fileInput" accept="audio/wav,audio/mpeg,audio/ogg,audio/mp4,video/mp4" class="file-input-hidden">
       <div id="dropzoneContent">
         <svg class="drop-icon" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M9 16h6v-6h4l-7-7-7 7h4zm-4 2h14v2H5z"/>
@@ -37,6 +37,8 @@
     <div id="previewContainer" class="hidden" style="margin-top: 1rem;">
       <audio id="audioPreview" controls style="width: 100%;"></audio>
     </div>
+
+    <div id="fileError" class="error-message hidden" style="margin-top: 0.75rem;"></div>
   </section>
 
   <!-- Opciones opcionales -->
