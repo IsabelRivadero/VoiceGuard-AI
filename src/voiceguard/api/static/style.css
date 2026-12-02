@@ -137,7 +137,9 @@ main { padding: 1.5rem 0; }
 .btn-primary:active:not(:disabled) { transform: scale(0.98); }
 
 /* Results */
-.results-card { display: none; }
+.results-card {
+  /* display se gestiona con la clase .hidden (display: none !important) */
+}
 
 .result-grid {
   display: grid;
@@ -221,6 +223,10 @@ main { padding: 1.5rem 0; }
   border-radius: 6px;
   margin-top: 1rem;
   font-size: 0.9rem;
+}
+
+.file-input-hidden {
+  display: none !important;
 }
 
 .hidden { display: none !important; }
